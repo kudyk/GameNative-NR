@@ -32,6 +32,8 @@ public class ControlElement {
     public static final float TUNED_STICK_PRESS_THRESHOLD = 0.03f;
     public static final float DPAD_DEAD_ZONE = 0.3f;
     public static final float DPAD_RELEASE_THRESHOLD = 0.25f;
+    // Thumb movement below this (finger jitter) doesn't redraw the overlay.
+    public static final float MIN_REDRAW_MOVE_PX = 0.5f;
     public static final float STICK_SENSITIVITY = 3.0f;
     public static final float TRACKPAD_MIN_SPEED = 0.8f;
     public static final float TRACKPAD_MAX_SPEED = 20.0f;
@@ -95,6 +97,28 @@ public class ControlElement {
     private boolean[] gamepadAxisActive = new boolean[4];
     // Active stick directions (up, right, down, left) for the release threshold.
     private final boolean[] stickDirections = new boolean[4];
+    private PorterDuffColorFilter iconColorFilter;
+    private int iconColorFilterTint;
+    private final Rect iconSrcRect = new Rect();
+    private final Rect iconDstRect = new Rect();
+    // Label and its fitted text size, rebuilt only when what they depend on changes (see getLabel()).
+    private String label;
+    private Type labelType;
+    private String labelText;
+    private BindingCombo labelCombo;
+    private float labelWidth = Float.NaN;
+    private float labelMaxSize;
+    private float labelTextSize;
+    // Fitted text sizes of the range segments for rangeTextSizesRange/Width/Max.
+    private float[] rangeTextSizes;
+    private Range rangeTextSizesRange;
+    private float rangeTextSizesWidth = Float.NaN;
+    private float rangeTextSizesMax;
+    // Thumb position at the last redraw request.
+    private float requestedThumbX = Float.NaN;
+    private float requestedThumbY = Float.NaN;
+    // Directions of the current D-pad or trackpad move, reused across moves.
+    private final boolean[] moveDirections = new boolean[4];
     private boolean radialMenuTouchActive = false;
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
@@ -351,6 +375,11 @@ public class ControlElement {
     /** Keys, buttons and sequences: nothing that follows the deflection. */
     public static boolean isDigital(BindingCombo bindingCombo) {
         return !bindingCombo.hasAnalog();
+    }
+
+    /** Whether a drawn point moved MIN_REDRAW_MOVE_PX or more from the last redraw request (NaN: none yet). */
+    public static boolean movedVisibly(float x, float y, float requestedX, float requestedY) {
+        return !(Math.abs(x - requestedX) < MIN_REDRAW_MOVE_PX && Math.abs(y - requestedY) < MIN_REDRAW_MOVE_PX);
     }
 
     private void handleSimultaneousBindingMembers(
@@ -676,6 +705,53 @@ public class ControlElement {
         return testTextSize * desiredWidth / paint.measureText(text);
     }
 
+    /** Text of a BUTTON or SHOOTER_MODE element, its fitted size in labelTextSize; cached across redraws. */
+    private String getLabel(Paint paint, float width, float maxSize) {
+        BindingCombo combo = getBindingComboAt(0);
+        if (label == null || labelType != type || labelText != text || labelCombo != combo) {
+            label = type == Type.SHOOTER_MODE ? (text != null && !text.isEmpty() ? text : "DJ") : getDisplayText();
+            labelType = type;
+            labelText = text;
+            labelCombo = combo;
+            labelWidth = Float.NaN;
+        }
+        if (labelWidth != width || labelMaxSize != maxSize) {
+            labelTextSize = Math.min(getTextSizeForWidth(paint, label, width), maxSize);
+            labelWidth = width;
+            labelMaxSize = maxSize;
+        }
+        return label;
+    }
+
+    private static final String[][] RANGE_TEXTS = new String[Range.values().length][];
+
+    private static String getRangeText(Range range, int index) {
+        String[] texts = RANGE_TEXTS[range.ordinal()];
+        if (texts == null) {
+            texts = new String[range.max];
+            for (int i = 0; i < texts.length; i++) texts[i] = getRangeTextForIndex(range, i);
+            RANGE_TEXTS[range.ordinal()] = texts;
+        }
+        return texts[index];
+    }
+
+    /** Fitted text size of range segment [index], cached like getLabel(). */
+    private float getRangeTextSize(Paint paint, Range range, int index, float width, float maxSize) {
+        if (rangeTextSizesRange != range || rangeTextSizesWidth != width || rangeTextSizesMax != maxSize) {
+            rangeTextSizes = new float[range.max];
+            Arrays.fill(rangeTextSizes, Float.NaN);
+            rangeTextSizesRange = range;
+            rangeTextSizesWidth = width;
+            rangeTextSizesMax = maxSize;
+        }
+        float size = rangeTextSizes[index];
+        if (Float.isNaN(size)) {
+            size = Math.min(getTextSizeForWidth(paint, getRangeText(range, index), width), maxSize);
+            rangeTextSizes[index] = size;
+        }
+        return size;
+    }
+
     private static String getRangeTextForIndex(Range range, int index) {
         String text = "";
         switch (range) {
@@ -929,8 +1005,8 @@ public class ControlElement {
                     drawIcon(canvas, cx, cy, boundingBox.width(), boundingBox.height(), iconId, contentColor);
                 }
                 else {
-                    String text = getDisplayText();
-                    paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, boundingBox.width() - strokeWidth * 2), snappingSize * 2 * scale));
+                    String text = getLabel(paint, boundingBox.width() - strokeWidth * 2, snappingSize * 2 * scale);
+                    paint.setTextSize(labelTextSize);
                     paint.setTextAlign(Paint.Align.CENTER);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(contentColor);
@@ -1006,12 +1082,12 @@ public class ControlElement {
                             activeSegmentRight = segmentRight;
                         }
                         paint.setStrokeWidth(strokeWidth);
-                        String text = getRangeTextForIndex(range, index);
+                        String text = getRangeText(range, index);
 
                         if (startX < boundingBox.right && startX + elementSize > boundingBox.left) {
                             paint.setStyle(Paint.Style.FILL);
                             paint.setColor(segmentActive ? activeColor : oldColor);
-                            paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, elementSize - strokeWidth * 2), minTextSize));
+                            paint.setTextSize(getRangeTextSize(paint, range, index, elementSize - strokeWidth * 2, minTextSize));
                             paint.setTextAlign(Paint.Align.CENTER);
                             canvas.drawText(text, startX + elementSize * 0.5f, (y - ((paint.descent() + paint.ascent()) * 0.5f)), paint);
                         }
@@ -1075,12 +1151,12 @@ public class ControlElement {
                             activeSegmentBottom = segmentBottom;
                         }
                         paint.setStrokeWidth(strokeWidth);
-                        String text = getRangeTextForIndex(range, index);
+                        String text = getRangeText(range, index);
 
                         if (startY < boundingBox.bottom && startY + elementSize > boundingBox.top) {
                             paint.setStyle(Paint.Style.FILL);
                             paint.setColor(segmentActive ? activeColor : oldColor);
-                            paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, boundingBox.width() - strokeWidth * 2), minTextSize));
+                            paint.setTextSize(getRangeTextSize(paint, range, index, boundingBox.width() - strokeWidth * 2, minTextSize));
                             paint.setTextAlign(Paint.Align.CENTER);
                             canvas.drawText(text, x, startY + elementSize * 0.5f - ((paint.descent() + paint.ascent()) * 0.5f), paint);
                         }
@@ -1172,8 +1248,8 @@ public class ControlElement {
                 if (iconId > 0) {
                     drawIcon(canvas, cx, cy, boundingBox.width(), boundingBox.height(), iconId, contentColor);
                 } else {
-                    String displayText = (text != null && !text.isEmpty()) ? text : "DJ";
-                    paint.setTextSize(Math.min(getTextSizeForWidth(paint, displayText, boundingBox.width() - strokeWidth * 2), snappingSize * 2 * scale));
+                    String displayText = getLabel(paint, boundingBox.width() - strokeWidth * 2, snappingSize * 2 * scale);
+                    paint.setTextSize(labelTextSize);
                     paint.setTextAlign(Paint.Align.CENTER);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(contentColor);
@@ -1188,13 +1264,18 @@ public class ControlElement {
         Paint paint = inputControlsView.getPaint();
         Bitmap icon = inputControlsView.getIcon((byte)iconId);
         if (icon == null) return;
-        paint.setColorFilter(new PorterDuffColorFilter(tintColor, PorterDuff.Mode.SRC_IN));
+        // Reused: icons are redrawn on every touch move.
+        if (iconColorFilter == null || iconColorFilterTint != tintColor) {
+            iconColorFilter = new PorterDuffColorFilter(tintColor, PorterDuff.Mode.SRC_IN);
+            iconColorFilterTint = tintColor;
+        }
+        paint.setColorFilter(iconColorFilter);
         int margin = (int)(inputControlsView.getSnappingSize() * (shape == Shape.CIRCLE || shape == Shape.SQUARE ? 2.0f : 1.0f) * scale);
         int halfSize = (int)((Math.min(width, height) - margin) * 0.5f);
 
-        Rect srcRect = new Rect(0, 0, icon.getWidth(), icon.getHeight());
-        Rect dstRect = new Rect((int)(cx - halfSize), (int)(cy - halfSize), (int)(cx + halfSize), (int)(cy + halfSize));
-        canvas.drawBitmap(icon, srcRect, dstRect, paint);
+        iconSrcRect.set(0, 0, icon.getWidth(), icon.getHeight());
+        iconDstRect.set((int)(cx - halfSize), (int)(cy - halfSize), (int)(cx + halfSize), (int)(cy + halfSize));
+        canvas.drawBitmap(icon, iconSrcRect, iconDstRect, paint);
         paint.setColorFilter(null);
     }
 
@@ -1326,6 +1407,9 @@ public class ControlElement {
         if (currentPointerId == -1 && containsPoint(x, y)) {
             currentPointerId = pointerId;
             currentPointerActivatedButtonBindings = false;
+            // A new touch always redraws its first thumb position.
+            requestedThumbX = Float.NaN;
+            requestedThumbY = Float.NaN;
             inputControlsView.invalidate();
             if (type == Type.BUTTON) {
                 if (isRadialMenuButton()) {
@@ -1464,10 +1548,19 @@ public class ControlElement {
                     }
                 }
 
-                inputControlsView.invalidate();
+                // Only the thumb is drawn from the move.
+                if (movedVisibly(currentPosition.x, currentPosition.y, requestedThumbX, requestedThumbY)) {
+                    requestedThumbX = currentPosition.x;
+                    requestedThumbY = currentPosition.y;
+                    inputControlsView.invalidate();
+                }
             }
             else if (type == Type.TRACKPAD) {
-                final boolean[] states = {deltaY <= -TRACKPAD_MIN_SPEED, deltaX >= TRACKPAD_MIN_SPEED, deltaY >= TRACKPAD_MIN_SPEED, deltaX <= -TRACKPAD_MIN_SPEED};
+                final boolean[] states = moveDirections;
+                states[0] = deltaY <= -TRACKPAD_MIN_SPEED;
+                states[1] = deltaX >= TRACKPAD_MIN_SPEED;
+                states[2] = deltaY >= TRACKPAD_MIN_SPEED;
+                states[3] = deltaX <= -TRACKPAD_MIN_SPEED;
                 if (handleRadialMenuDirectionalMove(pointerId, states, x, y)) return true;
                 ControlsProfile activeProfile = inputControlsView.getProfile();
                 float cursorSpeed = activeProfile != null
@@ -1545,12 +1638,11 @@ public class ControlElement {
                 if (cursorDx != 0 || cursorDy != 0) inputControlsView.getXServer().injectPointerMoveDelta(cursorDx, cursorDy);
             }
             else {
-                final boolean[] states = {
-                        isDPadDirectionActive(-deltaY, this.states[0]),
-                        isDPadDirectionActive(deltaX, this.states[1]),
-                        isDPadDirectionActive(deltaY, this.states[2]),
-                        isDPadDirectionActive(-deltaX, this.states[3]),
-                };
+                final boolean[] states = moveDirections;
+                states[0] = isDPadDirectionActive(-deltaY, this.states[0]);
+                states[1] = isDPadDirectionActive(deltaX, this.states[1]);
+                states[2] = isDPadDirectionActive(deltaY, this.states[2]);
+                states[3] = isDPadDirectionActive(-deltaX, this.states[3]);
                 if (handleRadialMenuDirectionalMove(pointerId, states, x, y)) return true;
 
                 // Release transitions first because opposing stick and mouse-move
@@ -1564,16 +1656,19 @@ public class ControlElement {
                 }
 
                 // Keys press once; analog bindings follow the finger.
+                boolean directionsChanged = false;
                 for (byte i = 0; i < 4; i++) {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
                     if (states[i]) {
                         if (!this.states[i]) handleBindingInputEvent(i, true, value);
                         else handleHeldBindingUpdate(i, value);
                     }
+                    directionsChanged |= this.states[i] != states[i];
                     this.states[i] = states[i];
                 }
 
-                inputControlsView.invalidate();
+                // Only the held directions are drawn.
+                if (directionsChanged) inputControlsView.invalidate();
             }
 
             return true;
