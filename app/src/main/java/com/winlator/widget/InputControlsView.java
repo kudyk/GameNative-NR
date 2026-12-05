@@ -51,6 +51,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.Timer;
@@ -101,6 +102,11 @@ public class InputControlsView extends View {
     private float joystickCenterX, joystickCenterY;
     private float joystickCurrentX, joystickCurrentY;
     private final boolean[] joystickStates = new boolean[4];
+    private final boolean[] joystickMoveDirections = new boolean[4];
+    private float requestedJoystickX = Float.NaN;
+    private float requestedJoystickY = Float.NaN;
+    private float requestedRightJoystickX = Float.NaN;
+    private float requestedRightJoystickY = Float.NaN;
     // Look-around (right side or fire button look-through)
     private int lookPointerId = -1;
     private float lookLastX, lookLastY;
@@ -295,7 +301,9 @@ public class InputControlsView extends View {
         if (profile != null) {
             if (!profile.isElementsLoaded()) profile.loadElements(this);
             if (showTouchscreenControls) {
-                for (ControlElement element : profile.getElements()) {
+                List<ControlElement> elements = profile.getElements();
+                for (int i = 0, count = elements.size(); i < count; i++) {
+                    ControlElement element = elements.get(i);
                     // Hide STICK elements replaced by container shooter mode
                     if (isStickHiddenByShooterMode(element)) continue;
                     element.draw(canvas);
@@ -1114,7 +1122,12 @@ public class InputControlsView extends View {
                 rightJoystickStates[i] = false;
             }
         }
-        invalidate();
+        if (ControlElement.movedVisibly(rightJoystickCurrentX, rightJoystickCurrentY,
+                requestedRightJoystickX, requestedRightJoystickY)) {
+            requestedRightJoystickX = rightJoystickCurrentX;
+            requestedRightJoystickY = rightJoystickCurrentY;
+            invalidate();
+        }
     }
 
     private void drawDynamicJoystick(Canvas canvas, float centerX, float centerY, float currentX, float currentY, float sizeMultiplier) {
@@ -1205,12 +1218,11 @@ public class InputControlsView extends View {
 
         float analogDeadzone = getMovementJoystickDeadzone();
         float sensitivity = getMovementStickSensitivity();
-        boolean[] newStates = {
-            ControlElement.isStickDirectionActive(-deltaY, joystickStates[0], !bindings[0].isAnalog()), // up
-            ControlElement.isStickDirectionActive(deltaX, joystickStates[1], !bindings[1].isAnalog()),  // right
-            ControlElement.isStickDirectionActive(deltaY, joystickStates[2], !bindings[2].isAnalog()),  // down
-            ControlElement.isStickDirectionActive(-deltaX, joystickStates[3], !bindings[3].isAnalog())  // left
-        };
+        boolean[] newStates = joystickMoveDirections;
+        newStates[0] = ControlElement.isStickDirectionActive(-deltaY, joystickStates[0], !bindings[0].isAnalog()); // up
+        newStates[1] = ControlElement.isStickDirectionActive(deltaX, joystickStates[1], !bindings[1].isAnalog());  // right
+        newStates[2] = ControlElement.isStickDirectionActive(deltaY, joystickStates[2], !bindings[2].isAnalog());  // down
+        newStates[3] = ControlElement.isStickDirectionActive(-deltaX, joystickStates[3], !bindings[3].isAnalog()); // left
 
         // Release before press.
         for (int i = 0; i < 4; i++) {
@@ -1241,7 +1253,11 @@ public class InputControlsView extends View {
         }
 
         updateShooterSprint(deltaX, deltaY);
-        invalidate();
+        if (ControlElement.movedVisibly(joystickCurrentX, joystickCurrentY, requestedJoystickX, requestedJoystickY)) {
+            requestedJoystickX = joystickCurrentX;
+            requestedJoystickY = joystickCurrentY;
+            invalidate();
+        }
     }
 
     private void drawShooterJoystick(Canvas canvas) {
@@ -1266,6 +1282,8 @@ public class InputControlsView extends View {
         joystickCenterY = y;
         joystickCurrentX = x;
         joystickCurrentY = y;
+        requestedJoystickX = x;
+        requestedJoystickY = y;
         invalidate();
         return true;
     }
@@ -1278,6 +1296,8 @@ public class InputControlsView extends View {
         rightJoystickCenterY = y;
         rightJoystickCurrentX = x;
         rightJoystickCurrentY = y;
+        requestedRightJoystickX = x;
+        requestedRightJoystickY = y;
         invalidate();
         return true;
     }
@@ -1608,6 +1628,7 @@ public class InputControlsView extends View {
                     break;
                 }
                 case MotionEvent.ACTION_MOVE: {
+                    List<ControlElement> elements = profile.getElements();
                     for (byte i = 0, count = (byte)event.getPointerCount(); i < count; i++) {
                         float x = event.getX(i);
                         float y = event.getY(i);
@@ -1621,8 +1642,8 @@ public class InputControlsView extends View {
                             }
                             // Non-intercepted pointer in shooter mode: try elements with correct ID
                             handled = false;
-                            for (ControlElement element : profile.getElements()) {
-                                if (element.handleTouchMove(pid, x, y)) handled = true;
+                            for (int e = 0, elementCount = elements.size(); e < elementCount; e++) {
+                                if (elements.get(e).handleTouchMove(pid, x, y)) handled = true;
                             }
                             if (handled) anyHandled = true;
                             continue;
@@ -1630,8 +1651,8 @@ public class InputControlsView extends View {
 
                         handled = false;
                         int pid = event.getPointerId(i);
-                        for (ControlElement element : profile.getElements()) {
-                            if (element.handleTouchMove(pid, x, y)) handled = true;
+                        for (int e = 0, elementCount = elements.size(); e < elementCount; e++) {
+                            if (elements.get(e).handleTouchMove(pid, x, y)) handled = true;
                         }
                         if (touchpadView != null && lookThroughPointerState.owns(pid)) {
                             LookThroughPointerState.Delta delta = lookThroughPointerState.move(
