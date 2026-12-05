@@ -435,6 +435,9 @@
     <string name="performance_hud_fps_limiter_off">Sınırsız</string>
     <string name="performance_hud_fps_limiter_value">%1$d FPS</string>
     <string name="performance_hud_fps_limiter_lsfg_base">Temel hızı sınırlar. Ekrandaki hız, sınırın LSFG çarpanıyla çarpımıdır.</string>
+    <string name="performance_hud_input_throttling">Giriş sınırlama</string>
+    <string name="performance_hud_input_throttling_description">Çubuk ve tetik hareketlerinin oyuna ne sıklıkla gönderileceğini sınırlar. Düğmeler ve yön tuşu gecikmez.</string>
+    <string name="performance_hud_input_throttling_rate">Sınırlama hızı</string>
     <string name="performance_hud_presets">Hazır ayarlar</string>
     <string name="performance_hud_presets_description">Yaygın HUD düzenleri arasında hızla geçiş yapın.</string>
     <string name="performance_hud_preset_fps_only">1</string>
