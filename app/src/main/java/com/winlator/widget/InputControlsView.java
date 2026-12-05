@@ -103,6 +103,9 @@ public class InputControlsView extends View {
     private float joystickCurrentX, joystickCurrentY;
     private final boolean[] joystickStates = new boolean[4];
     private final boolean[] joystickMoveDirections = new boolean[4];
+    private final android.graphics.RectF toggleButtonRect = new android.graphics.RectF();
+    private String shooterModeOnLabel;
+    private String shooterModeOffLabel;
     private float requestedJoystickX = Float.NaN;
     private float requestedJoystickY = Float.NaN;
     private float requestedRightJoystickX = Float.NaN;
@@ -1156,7 +1159,8 @@ public class InputControlsView extends View {
         float btnW = snappingSize * 12;
         float btnH = snappingSize * 4;
         float cx = getWidth() / 2f;
-        return new android.graphics.RectF(cx - btnW / 2, snappingSize * 0.5f, cx + btnW / 2, snappingSize * 0.5f + btnH);
+        toggleButtonRect.set(cx - btnW / 2, snappingSize * 0.5f, cx + btnW / 2, snappingSize * 0.5f + btnH);
+        return toggleButtonRect;
     }
 
     private void drawContainerShooterToggle(Canvas canvas) {
@@ -1182,9 +1186,11 @@ public class InputControlsView extends View {
         paint.setTextSize(snappingSize * 1.8f);
         paint.setTextAlign(Paint.Align.CENTER);
         float textY = rect.centerY() - (paint.descent() + paint.ascent()) * 0.5f;
-        String label = getContext().getString(containerShooterModeRuntime
-                ? app.gamenative.R.string.shooter_mode_on
-                : app.gamenative.R.string.shooter_mode_off);
+        if (shooterModeOnLabel == null) {
+            shooterModeOnLabel = getContext().getString(app.gamenative.R.string.shooter_mode_on);
+            shooterModeOffLabel = getContext().getString(app.gamenative.R.string.shooter_mode_off);
+        }
+        String label = containerShooterModeRuntime ? shooterModeOnLabel : shooterModeOffLabel;
         canvas.drawText(label, rect.centerX(), textY, paint);
     }
 

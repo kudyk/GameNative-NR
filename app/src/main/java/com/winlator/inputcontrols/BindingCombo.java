@@ -24,6 +24,8 @@ public final class BindingCombo {
     private final Mode mode;
     private final int sequenceDelayMs;
     private final List<Binding> heldUpdateBindings;
+    private final Binding gamepadAxisBinding;
+    private final Binding mouseMoveBinding;
 
     public enum Mode {
         SIMULTANEOUS("simultaneous"),
@@ -51,6 +53,8 @@ public final class BindingCombo {
                 ? normalizeSequenceDelayMs(sequenceDelayMs)
                 : DEFAULT_SEQUENCE_DELAY_MS;
         this.heldUpdateBindings = analogMembers(this.bindings, this.mode);
+        this.gamepadAxisBinding = firstGamepadAxis(this.bindings);
+        this.mouseMoveBinding = firstMouseMove(this.bindings);
     }
 
     private static List<Binding> analogMembers(List<Binding> bindings, Mode mode) {
@@ -62,6 +66,16 @@ public final class BindingCombo {
             analog.add(binding);
         }
         return analog != null ? Collections.unmodifiableList(analog) : Collections.emptyList();
+    }
+
+    private static Binding firstGamepadAxis(List<Binding> bindings) {
+        for (Binding binding : bindings) if (binding.isGamepadAxis()) return binding;
+        return Binding.NONE;
+    }
+
+    private static Binding firstMouseMove(List<Binding> bindings) {
+        for (Binding binding : bindings) if (binding.isMouseMove()) return binding;
+        return Binding.NONE;
     }
 
     public static BindingCombo none() {
@@ -212,6 +226,16 @@ public final class BindingCombo {
     /** The analog members, re-sent while the input is held; keys and buttons fire once on the press. */
     public List<Binding> getHeldUpdateBindings() {
         return heldUpdateBindings;
+    }
+
+    /** The first gamepad stick member, or NONE. */
+    public Binding getGamepadAxisBinding() {
+        return gamepadAxisBinding;
+    }
+
+    /** The first mouse-move member, or NONE. */
+    public Binding getMouseMoveBinding() {
+        return mouseMoveBinding;
     }
 
     public boolean isGamepadOnly() {

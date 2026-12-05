@@ -409,20 +409,6 @@ public class ControlElement {
         }
     }
 
-    private Binding findMouseMoveBinding(BindingCombo bindingCombo) {
-        for (Binding binding : bindingCombo.getBindings()) {
-            if (binding.isMouseMove()) return binding;
-        }
-        return Binding.NONE;
-    }
-
-    private Binding findGamepadAxisBinding(BindingCombo bindingCombo) {
-        for (Binding binding : bindingCombo.getBindings()) {
-            if (binding.isGamepadAxis()) return binding;
-        }
-        return Binding.NONE;
-    }
-
     public String getShooterMovementType() {
         return shooterMovementType;
     }
@@ -1363,7 +1349,7 @@ public class ControlElement {
     private boolean handleRadialMenuDirectionalMove(int pointerId, boolean[] directionalStates, float x, float y) {
         if (radialMenuTouchActive) {
             inputControlsView.handleRadialMenuTouchMove(pointerId, x, y);
-            inputControlsView.invalidate();
+            if (type == Type.STICK) invalidateIfThumbMoved();
             return true;
         }
 
@@ -1380,11 +1366,18 @@ public class ControlElement {
         return false;
     }
 
+    private void invalidateIfThumbMoved() {
+        if (!movedVisibly(currentPosition.x, currentPosition.y, requestedThumbX, requestedThumbY)) return;
+        requestedThumbX = currentPosition.x;
+        requestedThumbY = currentPosition.y;
+        inputControlsView.invalidate();
+    }
+
     private void releaseActiveDirectionalStates() {
         for (byte i = 0; i < states.length && i < bindings.length; i++) {
             if (states[i]) handleBindingInputEvent(i, false);
             else if (gamepadAxisActive[i]) {
-                Binding gamepadAxisBinding = findGamepadAxisBinding(getBindingComboAt(i));
+                Binding gamepadAxisBinding = getBindingComboAt(i).getGamepadAxisBinding();
                 if (gamepadAxisBinding != Binding.NONE) {
                     inputControlsView.handleInputEvent(gamepadAxisBinding, false, 0);
                 }
@@ -1493,7 +1486,7 @@ public class ControlElement {
                     if (!this.states[i]) continue;
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
                     BindingCombo bindingCombo = getBindingComboAt(i);
-                    Binding gamepadAxisBinding = findGamepadAxisBinding(bindingCombo);
+                    Binding gamepadAxisBinding = bindingCombo.getGamepadAxisBinding();
                     if (gamepadAxisBinding != Binding.NONE && !bindingCombo.isSequence()) {
                         if (bindingCombo.isSingleBinding() || states[i]) continue;
                         handleSimultaneousBindingMembers(i, gamepadAxisBinding, false, value);
@@ -1510,7 +1503,7 @@ public class ControlElement {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
                     BindingCombo bindingCombo = getBindingComboAt(i);
                     Binding binding = bindingCombo.getPrimaryBinding();
-                    Binding gamepadAxisBinding = findGamepadAxisBinding(bindingCombo);
+                    Binding gamepadAxisBinding = bindingCombo.getGamepadAxisBinding();
                     if (gamepadAxisBinding != Binding.NONE && !bindingCombo.isSequence()) {
                         value = Mathf.clamp(Math.max(0, Math.abs(value) - 0.01f) * Mathf.sign(value) * STICK_SENSITIVITY, -1, 1);
                         // html5 only: a zero value goes out as a release, not a press -- see
@@ -1539,11 +1532,7 @@ public class ControlElement {
                     }
                 }
 
-                if (movedVisibly(currentPosition.x, currentPosition.y, requestedThumbX, requestedThumbY)) {
-                    requestedThumbX = currentPosition.x;
-                    requestedThumbY = currentPosition.y;
-                    inputControlsView.invalidate();
-                }
+                invalidateIfThumbMoved();
             }
             else if (type == Type.TRACKPAD) {
                 final boolean[] states = moveDirections;
@@ -1563,7 +1552,7 @@ public class ControlElement {
                     float value = (i == 1 || i == 3 ? deltaX : deltaY);
                     BindingCombo bindingCombo = getBindingComboAt(i);
                     Binding binding = bindingCombo.getPrimaryBinding();
-                    Binding mouseMoveBinding = findMouseMoveBinding(bindingCombo);
+                    Binding mouseMoveBinding = bindingCombo.getMouseMoveBinding();
                     if (mouseMoveBinding != Binding.NONE && !bindingCombo.isSequence()) {
                         // The threshold is for the cursor's move, so include the speed, as a touchpad drag does.
                         // With the finger's move alone, a low speed accelerated moves that barely shift the cursor,
@@ -1588,7 +1577,7 @@ public class ControlElement {
                         this.states[i] = nextState;
                     }
                     else {
-                        Binding gamepadAxisBinding = findGamepadAxisBinding(bindingCombo);
+                        Binding gamepadAxisBinding = bindingCombo.getGamepadAxisBinding();
                         if (gamepadAxisBinding != Binding.NONE && !bindingCombo.isSequence()) {
                             if (interpolator == null) interpolator = new CubicBezierInterpolator();
                             if (Math.abs(value) > TRACKPAD_ACCELERATION_THRESHOLD) value *= STICK_SENSITIVITY;
